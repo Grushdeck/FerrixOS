@@ -299,6 +299,10 @@ code {
   font-size: 0.82rem;
 }
 
+.release-notes li:only-child {
+  grid-column: 1 / -1;
+}
+
 /* ==========================================================================
    Screenshots Gallery + Lightbox
    ========================================================================== */
@@ -553,7 +557,7 @@ code {
     </nav>
     <div class="nav-actions">
       <a class="btn btn-ghost btn-sm" href="https://github.com/Grushdeck/FerrixOS" target="_blank" rel="noopener">GitHub ↗</a>
-      <a class="btn btn-forge btn-sm js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/tag/release" target="_blank" rel="noopener">⬇ Скачать</a>
+      <a class="btn btn-forge btn-sm js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/latest" target="_blank" rel="noopener">⬇ Скачать</a>
     </div>
   </div>
 </header>
@@ -567,7 +571,7 @@ code {
         <h1 class="hero-title">Операционная система,<br>выкованная на <span class="forge-grad">голом железе</span></h1>
         <p class="hero-lead">Лёгкая ОС с собственным графическим интерфейсом, встроенными утилитами и играми.</p>
         <div class="hero-ctas">
-          <a class="btn btn-forge js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/tag/release" target="_blank" rel="noopener">⬇ Скачать</a>
+          <a class="btn btn-forge js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/latest" target="_blank" rel="noopener">⬇ Скачать</a>
           <a class="btn btn-ghost" href="https://github.com/Grushdeck/FerrixOS" target="_blank" rel="noopener">Исходники на GitHub</a>
         </div>
       </div>
@@ -579,15 +583,12 @@ code {
     <div class="release-box">
       <div class="release-tag-col">
         <span class="release-ver">Последний релиз</span>
-        <span class="release-date" id="release-date">16 ноября 2026</span>
+        <span class="release-date" id="release-date">Загрузка…</span>
       </div>
       <ul class="release-notes" id="release-notes">
-        <li>Оболочка вынесена в модуль <code>FSH.FAP</code>: редактор строки, история (16 команд, <code>/SYSTEM/FSH.HIS</code>), Tab-дополнение, <code>help</code></li>
-        <li>Утилиты — отдельные программы в <code>/SYSTEM/SYSAPPS/FSH</code>: ядро похудело с 35,7 до 31,7 КБ</li>
-        <li>MBR + раздел: <code>ferrix.img</code> теперь диск с таблицей разделов FAT16 для MBR и El Torito HDD</li>
-        <li><code>date</code> показывает день недели; исправлен верхний ряд клавиш в <code>synth</code></li>
+        <li>Загрузка списка изменений с GitHub…</li>
       </ul>
-      <a class="btn btn-forge js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/tag/release" target="_blank" rel="noopener">Заметки релиза →</a>
+      <a class="btn btn-forge js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/latest" target="_blank" rel="noopener">Заметки релиза →</a>
     </div>
   </div>
 
@@ -652,7 +653,7 @@ code {
     <span>FERRIX OS · MIT License · © 2026 Grushdeck</span>
     <nav class="footer-links">
       <a href="https://github.com/Grushdeck/FerrixOS" target="_blank" rel="noopener">GitHub</a>
-      <a class="js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/tag/release" target="_blank" rel="noopener">Релизы</a>
+      <a class="js-release-link" href="https://github.com/Grushdeck/FerrixOS/releases/latest" target="_blank" rel="noopener">Релизы</a>
       <a href="#screenshots">Скриншоты</a>
     </nav>
   </div>
@@ -727,8 +728,8 @@ code {
   const GH_REPO = 'Grushdeck/FerrixOS';
   const GH_API = 'https://api.github.com/repos/' + GH_REPO;
   const GH_RAW_CHANGELOG = 'https://raw.githubusercontent.com/' + GH_REPO + '/main/CHANGELOG.md';
-  const GH_CACHE_KEY = 'ferrix-gh-cache-v3';
-  const GH_CACHE_TTL = 3 * 60 * 1000; // 3 минуты
+  const GH_CACHE_KEY = 'ferrix-gh-cache-v4';
+  const GH_API_TTL = 2 * 60 * 1000; // 2 минуты для REST API лимитов
 
   function ghFormatDate(iso) {
     const d = new Date(iso);
@@ -814,29 +815,47 @@ code {
     return t;
   }
 
-  function ghApplyData(data) {
-    if (!data) return;
-    const { release, changelogMd, changelogTime } = data;
+  function ghApplyData(data, finalCheck) {
+    const { release, changelogMd, changelogTime } = data || {};
     const relTime = ghGetReleaseTime(release);
     const clTime = changelogTime || 0;
 
     const clItems = ghParseNotes(ghExtractLatestChangelog(changelogMd));
     const relItems = ghParseNotes(release && release.body);
 
-    const chosenItems = (clItems.length && (!relItems.length || clTime >= relTime || !relTime))
-      ? clItems
-      : relItems;
+    let chosenItems = [];
+    if (clItems.length && relItems.length) {
+      if (clTime > 0 && relTime > 0) {
+        chosenItems = clTime >= relTime ? clItems : relItems;
+      } else {
+        chosenItems = clItems;
+      }
+    } else if (clItems.length) {
+      chosenItems = clItems;
+    } else if (relItems.length) {
+      chosenItems = relItems;
+    }
 
     const relNotes = document.getElementById('release-notes');
-    if (relNotes && chosenItems.length) {
-      relNotes.innerHTML = chosenItems.map((i) => '<li>' + ghFormatInlineMd(i) + '</li>').join('');
+    if (relNotes) {
+      if (chosenItems.length) {
+        relNotes.innerHTML = chosenItems.map((i) => '<li>' + ghFormatInlineMd(i) + '</li>').join('');
+      } else if (finalCheck) {
+        relNotes.innerHTML = '<li>Не удалось загрузить ченджлог с GitHub — откройте страницу релизов справа.</li>';
+      }
     }
 
     const bestTime = Math.max(relTime, clTime);
     const relDate = document.getElementById('release-date');
-    if (relDate && bestTime > 0) {
-      const formatted = ghFormatDate(new Date(bestTime).toISOString());
-      if (formatted) relDate.textContent = formatted;
+    if (relDate) {
+      if (bestTime > 0) {
+        const formatted = ghFormatDate(new Date(bestTime).toISOString());
+        if (formatted) relDate.textContent = formatted;
+      } else if (finalCheck && chosenItems.length) {
+        relDate.textContent = 'Актуально с GitHub';
+      } else if (finalCheck) {
+        relDate.textContent = 'GitHub Releases';
+      }
     }
 
     if (release && release.html_url) {
@@ -849,38 +868,46 @@ code {
     try { cached = JSON.parse(localStorage.getItem(GH_CACHE_KEY) || 'null'); } catch (_) { cached = null; }
     const now = Date.now();
 
-    if (cached && cached.ts) {
-      ghApplyData(cached);
-      if (now - cached.ts < GH_CACHE_TTL) return;
+    if (cached && (cached.changelogMd || cached.release)) {
+      ghApplyData(cached, false);
     }
 
     try {
       const headers = { 'Accept': 'application/vnd.github+json' };
-      const [clRes, relRes, clCommitRes] = await Promise.all([
-        fetch(GH_RAW_CHANGELOG).catch(() => null),
-        fetch(GH_API + '/releases/latest', { headers }).catch(() => null),
-        fetch(GH_API + '/commits?path=CHANGELOG.md&per_page=1', { headers }).catch(() => null)
-      ]);
+      const clRes = await fetch(GH_RAW_CHANGELOG).catch(() => null);
+      const freshMd = (clRes && clRes.ok) ? await clRes.text() : '';
+      const mdChanged = Boolean(freshMd && (!cached || freshMd !== cached.changelogMd));
+      const needApi = !cached || !cached.ts || (now - cached.ts >= GH_API_TTL) || mdChanged;
 
-      const changelogMd = (clRes && clRes.ok) ? await clRes.text() : (cached && cached.changelogMd || '');
-      const release = (relRes && relRes.ok) ? await relRes.json() : (cached && cached.release || null);
+      let release = cached && cached.release || null;
       let changelogTime = cached && cached.changelogTime || 0;
-      if (clCommitRes && clCommitRes.ok) {
-        const commits = await clCommitRes.json();
-        const cDate = commits && commits[0] && commits[0].commit && (
-          (commits[0].commit.committer && commits[0].commit.committer.date) ||
-          (commits[0].commit.author && commits[0].commit.author.date)
-        );
-        if (cDate) changelogTime = Date.parse(cDate) || changelogTime;
+
+      if (needApi) {
+        const [relRes, clCommitRes] = await Promise.all([
+          fetch(GH_API + '/releases/latest', { headers }).catch(() => null),
+          fetch(GH_API + '/commits?path=CHANGELOG.md&per_page=1', { headers }).catch(() => null)
+        ]);
+        if (relRes && relRes.ok) release = await relRes.json();
+        if (clCommitRes && clCommitRes.ok) {
+          const commits = await clCommitRes.json();
+          const cDate = commits && commits[0] && commits[0].commit && (
+            (commits[0].commit.committer && commits[0].commit.committer.date) ||
+            (commits[0].commit.author && commits[0].commit.author.date)
+          );
+          if (cDate) changelogTime = Date.parse(cDate) || changelogTime;
+        }
       }
 
+      const changelogMd = freshMd || (cached && cached.changelogMd) || '';
+      if (mdChanged && !changelogTime) changelogTime = now;
+
+      const merged = { ts: needApi ? now : (cached && cached.ts || now), release, changelogMd, changelogTime };
+      ghApplyData(merged, true);
       if (changelogMd || release) {
-        const fresh = { ts: now, release, changelogMd, changelogTime };
-        ghApplyData(fresh);
-        try { localStorage.setItem(GH_CACHE_KEY, JSON.stringify(fresh)); } catch (_) {}
+        try { localStorage.setItem(GH_CACHE_KEY, JSON.stringify(merged)); } catch (_) {}
       }
     } catch (_) {
-      /* fallback already rendered */
+      ghApplyData(cached, true);
     }
   }
   ghSync();
@@ -888,5 +915,5 @@ code {
 
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a5b6e4fac88c74b7',t:'MTc5NDgzNjI4OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a5b6e4fac88c74b7',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</body>
 </html>
